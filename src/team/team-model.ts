@@ -11,6 +11,7 @@ export type ITeam = Omit<Selectable<Team>, 'id'> & { id: string };
 
 export const ChannelSettingKey = {
   PARTICIPANTS: 'participants',
+  QA_PARTICIPANTS: 'qaParticipants',
   POINTS: 'points',
   PROTECTED: 'protected',
   AVERAGE: 'average',

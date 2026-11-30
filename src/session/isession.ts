@@ -38,6 +38,11 @@ export interface ISession {
    */
   participants: string[];
   /**
+   * QA guild players, a subset of `participants`. The rest are DEV.
+   * It's missing in the sessions created before guilds.
+   */
+  qaParticipants?: string[];
+  /**
    * Votes like { U2147483697: '3', U2147483698: '2' }
    */
   votes: { [key: string]: string };

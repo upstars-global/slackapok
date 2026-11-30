@@ -178,6 +178,7 @@ export class PPCommandRoute {
       );
       const settings = {
         [ChannelSettingKey.PARTICIPANTS]: [] as string[],
+        [ChannelSettingKey.QA_PARTICIPANTS]: [] as string[],
         [ChannelSettingKey.POINTS]: DEFAULT_POINTS,
         [ChannelSettingKey.PROTECTED]: false,
         [ChannelSettingKey.AVERAGE]: false,
@@ -188,6 +189,12 @@ export class PPCommandRoute {
       if (participantsSetting) {
         settings[ChannelSettingKey.PARTICIPANTS] =
           participantsSetting.split(' ');
+      }
+      const qaParticipantsSetting =
+        channelSettings?.[ChannelSettingKey.QA_PARTICIPANTS];
+      if (qaParticipantsSetting) {
+        settings[ChannelSettingKey.QA_PARTICIPANTS] =
+          qaParticipantsSetting.split(' ');
       }
       if (team.custom_points) {
         settings[ChannelSettingKey.POINTS] = team.custom_points.split(' ');
@@ -217,6 +224,7 @@ export class PPCommandRoute {
         channelId: cmd.channel_id,
         title: SessionController.extractTitle(cmd.text),
         participants: settings[ChannelSettingKey.PARTICIPANTS],
+        qaParticipants: settings[ChannelSettingKey.QA_PARTICIPANTS],
         points: settings[ChannelSettingKey.POINTS],
         isProtected: settings[ChannelSettingKey.PROTECTED],
         calculateAverage: settings[ChannelSettingKey.AVERAGE],

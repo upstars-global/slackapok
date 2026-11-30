@@ -3,6 +3,7 @@ import type { ISession } from './isession.ts';
 import chunk from 'lodash/chunk.js';
 import map from 'lodash/map.js';
 import groupBy from 'lodash/groupBy.js';
+import pick from 'lodash/pick.js';
 import { type ITeam, TeamStore } from '../team/team-model.ts';
 import { WebClient } from '@slack/web-api';
 import { logger } from '../lib/logger.ts';
@@ -34,6 +35,7 @@ export const SessionControllerErrorCode = {
   SESSION_NOT_ACTIVE: 'session_not_active',
   ONLY_PARTICIPANTS_CAN_VOTE: 'only_participants_can_vote',
   INVALID_VOTING_DURATION: 'invalid_voting_duration',
+  PARTICIPANT_IN_BOTH_GUILDS: 'participant_in_both_guilds',
 } as const;
 
 export type SessionControllerErrorCode =
@@ -77,6 +79,7 @@ export class SessionController {
     channelId,
     title,
     participants,
+    qaParticipants,
     points,
     isProtected,
     calculateAverage,
@@ -87,6 +90,7 @@ export class SessionController {
     channelId: string;
     title: string;
     participants: string[];
+    qaParticipants: string[];
     points: string[];
     isProtected: boolean;
     calculateAverage: boolean;
@@ -169,6 +173,7 @@ export class SessionController {
           {
             type: 'input',
             block_id: 'participants',
+            optional: true,
             element: {
               type: 'multi_users_select',
               placeholder: {
@@ -181,7 +186,26 @@ export class SessionController {
             },
             label: {
               type: 'plain_text',
-              text: 'Participants',
+              text: 'DEV Players',
+              emoji: true,
+            },
+          },
+          {
+            type: 'input',
+            block_id: 'qaParticipants',
+            optional: true,
+            element: {
+              type: 'multi_users_select',
+              placeholder: {
+                type: 'plain_text',
+                text: 'Add users',
+                emoji: true,
+              },
+              initial_users: qaParticipants,
+            },
+            label: {
+              type: 'plain_text',
+              text: 'QA Players',
               emoji: true,
             },
           },
@@ -550,36 +574,7 @@ function buildMessageBlocks(session: ISession) {
   }
 
   if (session.state === 'revealed') {
-    const voteGroups = groupBy(
-      session.participants,
-      (userId) => session.votes[userId] || 'not-voted'
-    );
-    const votesText = Object.keys(voteGroups)
-      .sort((a, b) => session.points.indexOf(a) - session.points.indexOf(b))
-      .map((point) => {
-        const votes = voteGroups[point] ?? [];
-        const peopleText =
-          votes.length == 1 ? `1 person` : `${votes.length} people`;
-        const userIds = votes
-          .sort()
-          .map((userId) => `<@${userId}>`)
-          .join(', ');
-
-        if (point == 'not-voted') {
-          return `${peopleText} *did not vote* (${userIds})`;
-        }
-
-        return `${peopleText} voted *${point}* (${userIds})`;
-      })
-      .join('\n');
-
-    let averageText = '';
-    if (session.average) {
-      const average = SessionController.getAverage(session.votes);
-      averageText = average
-        ? `\nAverage: ${SessionController.getAverage(session.votes)}`
-        : '';
-    }
+    const resultText = buildResultText(session);
 
     return [
       {
@@ -604,7 +599,7 @@ function buildMessageBlocks(session: ISession) {
         elements: [
           {
             type: 'mrkdwn',
-            text: `${urlsText}${votesText}${averageText}`,
+            text: `${urlsText}${resultText}`,
           },
         ],
       },
@@ -659,38 +654,9 @@ function buildMessageText(session: ISession) {
   }
 
   if (session.state === 'revealed') {
-    const voteGroups = groupBy(
-      session.participants,
-      (userId) => session.votes[userId] || 'not-voted'
-    );
-    const votesText = Object.keys(voteGroups)
-      .sort((a, b) => session.points.indexOf(a) - session.points.indexOf(b))
-      .map((point) => {
-        const votes = voteGroups[point] ?? [];
-        const peopleText =
-          votes.length == 1 ? `1 person` : `${votes.length} people`;
-        const userIds = votes
-          .sort()
-          .map((userId) => `<@${userId}>`)
-          .join(', ');
+    const resultText = buildResultText(session);
 
-        if (point == 'not-voted') {
-          return `${peopleText} *did not vote* (${userIds})`;
-        }
-
-        return `${peopleText} voted *${point}* (${userIds})`;
-      })
-      .join('\n');
-
-    let averageText = '';
-    if (session.average) {
-      const average = SessionController.getAverage(session.votes);
-      averageText = average
-        ? `\nAverage: ${SessionController.getAverage(session.votes)}`
-        : '';
-    }
-
-    return `Title: *${session.title}*\n\nResult:\n${votesText}${averageText}`;
+    return `Title: *${session.title}*\n\nResult:\n${resultText}`;
   }
 
   if (session.state === 'cancelled') {
@@ -698,6 +664,64 @@ function buildMessageText(session: ISession) {
   }
 
   throw new Error(`Unknown session state: ${session.state}`);
+}
+
+/**
+ * Builds the revealed votes text. If the session has guilds, votes are
+ * listed (and averaged) separately for DEV and QA.
+ */
+function buildResultText(session: ISession) {
+  const { qaParticipants } = session;
+  if (!qaParticipants) {
+    return buildVotesText(session, session.participants);
+  }
+
+  const devParticipants = session.participants.filter(
+    (userId) => !qaParticipants.includes(userId)
+  );
+
+  return [
+    { name: 'DEV', participants: devParticipants },
+    { name: 'QA', participants: qaParticipants },
+  ]
+    .filter((guild) => guild.participants.length > 0)
+    .map(
+      (guild) =>
+        `*${guild.name}*\n${buildVotesText(session, guild.participants)}`
+    )
+    .join('\n\n');
+}
+
+function buildVotesText(session: ISession, participants: string[]) {
+  const voteGroups = groupBy(
+    participants,
+    (userId) => session.votes[userId] || 'not-voted'
+  );
+  const votesText = Object.keys(voteGroups)
+    .sort((a, b) => session.points.indexOf(a) - session.points.indexOf(b))
+    .map((point) => {
+      const votes = voteGroups[point] ?? [];
+      const peopleText =
+        votes.length == 1 ? `1 person` : `${votes.length} people`;
+      const userIds = votes
+        .sort()
+        .map((userId) => `<@${userId}>`)
+        .join(', ');
+
+      if (point == 'not-voted') {
+        return `${peopleText} *did not vote* (${userIds})`;
+      }
+
+      return `${peopleText} voted *${point}* (${userIds})`;
+    })
+    .join('\n');
+
+  if (!session.average) return votesText;
+
+  const average = SessionController.getAverage(
+    pick(session.votes, participants)
+  );
+  return average ? `${votesText}\nAverage: ${average}` : votesText;
 }
 
 function buildMessageAttachments(session: ISession) {
@@ -762,6 +786,14 @@ function buildMessageAttachments(session: ISession) {
     pa: session.participants,
     pr: session.protected ? 1 : 0,
     av: session.average ? 1 : 0,
+    // QA players as indexes of `pa`, button value is limited to 2000 chars
+    ...(session.qaParticipants
+      ? {
+          qa: session.qaParticipants.map((userId) =>
+            session.participants.indexOf(userId)
+          ),
+        }
+      : {}),
   });
 
   return [
