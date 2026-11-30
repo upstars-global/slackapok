@@ -94,5 +94,6 @@ There is no build step, Node.js runs the TypeScript sources directly.
 ### Development
 
 - `npm run dev`: Starts the app, and restarts it when a file changes
+- `npm run dev:socket`: Forwards Slack's [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode) events to the app started by `npm run dev`, so you can test with a real workspace without a public url. Needs `SLACK_APP_TOKEN` and `SLACK_BOT_TOKEN` in `.env`, see `scripts/socket-mode-dev.ts`.
 - `npm run typecheck`: Checks the types
 - `npm run db:types`: Regenerates `src/lib/db-types.ts` from the migrations. Run it after adding a new migration.
