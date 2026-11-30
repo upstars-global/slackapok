@@ -312,6 +312,13 @@ export class InteractivityRoute {
             channelId: payload.channel.id,
             userId: payload.user.id,
             participants,
+            ...(Array.isArray(buttonPayload.qa)
+              ? {
+                  qaParticipants: buttonPayload.qa.map(
+                    (index: number) => participants[index]
+                  ),
+                }
+              : {}),
             protected: buttonPayload.pr === 1 ? true : false,
             average: buttonPayload.av === 1 ? true : false,
           };
@@ -689,7 +696,23 @@ export class InteractivityRoute {
         });
         throw new Error(SessionControllerErrorCode.NO_PARTICIPANTS);
       }
-      const participants = firstValue(participantsInputState).selected_users;
+      const devParticipants: string[] =
+        firstValue(participantsInputState).selected_users ?? [];
+
+      const qaParticipantsInputState = get(
+        payload,
+        'view.state.values.qaParticipants'
+      );
+      const qaParticipants: string[] =
+        isObject(qaParticipantsInputState) && !isEmpty(qaParticipantsInputState)
+          ? (firstValue(qaParticipantsInputState).selected_users ?? [])
+          : [];
+
+      if (devParticipants.some((userId) => qaParticipants.includes(userId))) {
+        throw new Error(SessionControllerErrorCode.PARTICIPANT_IN_BOTH_GUILDS);
+      }
+
+      const participants = [...devParticipants, ...qaParticipants];
 
       if (participants.length == 0) {
         throw new Error(SessionControllerErrorCode.NO_PARTICIPANTS);
@@ -781,6 +804,7 @@ export class InteractivityRoute {
           channelId,
           userId: payload.user.id,
           participants,
+          qaParticipants,
           protected: isProtected,
           average: calculateAverage,
         };
@@ -829,7 +853,8 @@ export class InteractivityRoute {
       // Save the channel settings
       const [upsertSettingErr] = await to(
         TeamStore.upsertSettings(team.id, channelId, {
-          [ChannelSettingKey.PARTICIPANTS]: participants.join(' '),
+          [ChannelSettingKey.PARTICIPANTS]: devParticipants.join(' '),
+          [ChannelSettingKey.QA_PARTICIPANTS]: qaParticipants.join(' '),
           [ChannelSettingKey.POINTS]: points
             .map((point) => {
               if (!point.includes(' ')) return point;
@@ -919,6 +944,14 @@ export class InteractivityRoute {
         errorMessage = `You must add at least 1 person.`;
         modalErrors = {
           participants: errorMessage,
+        };
+      } else if (
+        errMessage == SessionControllerErrorCode.PARTICIPANT_IN_BOTH_GUILDS
+      ) {
+        shouldLog = false;
+        errorMessage = `A person cannot be in both DEV and QA.`;
+        modalErrors = {
+          qaParticipants: errorMessage,
         };
       } else if (errMessage == SessionControllerErrorCode.TITLE_REQUIRED) {
         shouldLog = false;
